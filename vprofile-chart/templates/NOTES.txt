@@ -1,0 +1,29 @@
+vprofile has been deployed to namespace {{ .Release.Namespace }}.
+
+1. Check workload and PVC status:
+   kubectl get pods,pvc,svc -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+2. Access the application:
+{{- if .Values.ingress.enabled }}
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ default "<ingress-ip>" $host.host }}{{ .path }}
+  {{- end }}
+{{- end }}
+{{- else if contains "NodePort" .Values.tomcat.service.type }}
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "vprofile.tomcat.serviceName" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo http://$NODE_IP:$NODE_PORT
+{{- else if contains "LoadBalancer" .Values.tomcat.service.type }}
+  kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "vprofile.tomcat.serviceName" . }}
+{{- else }}
+  kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ include "vprofile.tomcat.serviceName" . }} {{ .Values.tomcat.service.port }}:{{ .Values.tomcat.service.port }}
+  Then open http://127.0.0.1:{{ .Values.tomcat.service.port }}
+{{- end }}
+
+3. Run the Helm connection test:
+   helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- if and (not .Values.secrets.existingSecret) (or (eq .Values.secrets.mysql.rootPassword "vprodbpass") (eq .Values.secrets.rabbitmq.password "guest")) }}
+
+WARNING: Default credentials are configured in values.yaml. Override secrets.* or set secrets.existingSecret before deploying to non-dev environments.
+{{- end }}

@@ -1,0 +1,18 @@
+{{- if .Values.tomcat.podDisruptionBudget.enabled -}}
+{{- $tomcatName := include "vprofile.tomcat.name" . -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $tomcatName }}
+  labels:
+    {{- include "vprofile.componentLabels" (dict "root" . "component" "frontend" "app" $tomcatName "tier" "frontend") | nindent 4 }}
+spec:
+  {{- if hasKey .Values.tomcat.podDisruptionBudget "minAvailable" }}
+  minAvailable: {{ .Values.tomcat.podDisruptionBudget.minAvailable }}
+  {{- else if hasKey .Values.tomcat.podDisruptionBudget "maxUnavailable" }}
+  maxUnavailable: {{ .Values.tomcat.podDisruptionBudget.maxUnavailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "vprofile.selectorLabels" (dict "root" . "app" $tomcatName) | nindent 6 }}
+{{- end }}

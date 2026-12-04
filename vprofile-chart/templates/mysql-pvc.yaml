@@ -1,0 +1,25 @@
+{{- if and .Values.mysql.persistence.enabled (not .Values.mysql.persistence.existingClaim) -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "vprofile.mysql.pvcName" . }}
+  labels:
+    {{- include "vprofile.componentLabels" (dict "root" . "component" "database" "app" (include "vprofile.mysql.name" .) "tier" "database") | nindent 4 }}
+  {{- if .Values.mysql.persistence.keepOnDelete }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes:
+    {{- toYaml .Values.mysql.persistence.accessModes | nindent 4 }}
+  {{- if .Values.mysql.persistence.storageClass }}
+  {{- if (eq "-" .Values.mysql.persistence.storageClass) }}
+  storageClassName: ""
+  {{- else }}
+  storageClassName: {{ .Values.mysql.persistence.storageClass | quote }}
+  {{- end }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.mysql.persistence.size | quote }}
+{{- end }}

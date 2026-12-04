@@ -1,0 +1,123 @@
+{{- $tomcatName := include "vprofile.tomcat.name" . -}}
+{{- $mysqlHost := include "vprofile.mysql.name" . -}}
+{{- $memcachedHost := include "vprofile.memcached.name" . -}}
+{{- $rabbitmqHost := include "vprofile.rabbitmq.name" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $tomcatName }}
+  labels:
+    {{- include "vprofile.componentLabels" (dict "root" . "component" "frontend" "app" $tomcatName "tier" "frontend") | nindent 4 }}
+spec:
+  {{- if not .Values.tomcat.autoscaling.enabled }}
+  replicas: {{ .Values.tomcat.replicas }}
+  {{- end }}
+  {{- with .Values.tomcat.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "vprofile.selectorLabels" (dict "root" . "app" $tomcatName) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vprofile.componentLabels" (dict "root" . "component" "frontend" "app" $tomcatName "tier" "frontend") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "vprofile.serviceAccountName" . }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.tomcat.waitForBackendServices }}
+      initContainers:
+        - name: wait-for-backend-services
+          image: "{{ .Values.initContainerImage.repository }}:{{ .Values.initContainerImage.tag }}"
+          imagePullPolicy: {{ .Values.initContainerImage.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w 2 {{ $mysqlHost }} {{ .Values.mysql.service.port }}; do
+                echo "Waiting for MySQL ({{ $mysqlHost }}:{{ .Values.mysql.service.port }})..."
+                sleep 3
+              done
+              echo "MySQL is running."
+
+              until nc -z -w 2 {{ $memcachedHost }} {{ .Values.memcached.service.port }}; do
+                echo "Waiting for Memcached ({{ $memcachedHost }}:{{ .Values.memcached.service.port }})..."
+                sleep 3
+              done
+              echo "Memcached is running."
+
+              until nc -z -w 2 {{ $rabbitmqHost }} {{ .Values.rabbitmq.service.amqpPort }}; do
+                echo "Waiting for RabbitMQ ({{ $rabbitmqHost }}:{{ .Values.rabbitmq.service.amqpPort }})..."
+                sleep 3
+              done
+              echo "RabbitMQ is running. Starting Tomcat..."
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      {{- end }}
+      containers:
+        - name: tomcat
+          image: "{{ .Values.tomcat.image.repository }}:{{ .Values.tomcat.image.tag }}"
+          imagePullPolicy: {{ .Values.tomcat.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.tomcat.containerPort }}
+          {{- with .Values.tomcat.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tomcat.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          startupProbe:
+            {{- if .Values.tomcat.probes.httpPath }}
+            httpGet:
+              path: {{ .Values.tomcat.probes.httpPath }}
+              port: http
+            {{- else }}
+            tcpSocket:
+              port: http
+            {{- end }}
+            failureThreshold: 24
+            periodSeconds: 5
+          readinessProbe:
+            {{- if .Values.tomcat.probes.httpPath }}
+            httpGet:
+              path: {{ .Values.tomcat.probes.httpPath }}
+              port: http
+            {{- else }}
+            tcpSocket:
+              port: http
+            {{- end }}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            {{- if .Values.tomcat.probes.httpPath }}
+            httpGet:
+              path: {{ .Values.tomcat.probes.httpPath }}
+              port: http
+            {{- else }}
+            tcpSocket:
+              port: http
+            {{- end }}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      {{- with .Values.tomcat.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tomcat.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tomcat.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

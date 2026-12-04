@@ -1,0 +1,33 @@
+{{- if .Values.tomcat.autoscaling.enabled -}}
+{{- $tomcatName := include "vprofile.tomcat.name" . -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $tomcatName }}
+  labels:
+    {{- include "vprofile.componentLabels" (dict "root" . "component" "frontend" "app" $tomcatName "tier" "frontend") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $tomcatName }}
+  minReplicas: {{ .Values.tomcat.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.tomcat.autoscaling.maxReplicas }}
+  metrics:
+    {{- if .Values.tomcat.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.tomcat.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if .Values.tomcat.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.tomcat.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+{{- end }}

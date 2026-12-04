@@ -1,0 +1,179 @@
+# Default values for vprofile.
+# Override per-environment using -f values-prod.yaml or --set flags.
+
+nameOverride: ""
+fullnameOverride: ""
+
+global:
+  imagePullSecrets: []
+
+serviceAccount:
+  # Create a dedicated ServiceAccount with automount disabled by default.
+  create: true
+  name: ""
+  annotations: {}
+  automount: false
+
+initContainerImage:
+  repository: busybox
+  tag: "1.36"
+  pullPolicy: IfNotPresent
+
+secrets:
+  # Set existingSecret to use an externally managed Secret (e.g., External Secrets / Sealed Secrets).
+  existingSecret: ""
+  nameOverride: vprofile-secrets
+  mysql:
+    # Plaintext values; Helm base64-encodes them into Secret.data.
+    rootPassword: "vprodbpass"
+    database: ""
+    user: ""
+    password: ""
+  rabbitmq:
+    user: ""
+    password: "guest"
+
+mysql:
+  # Default matches the hostname expected by the vprofile application; clear to scope by release name.
+  nameOverride: vprodb
+  replicas: 1
+  image:
+    repository: professor8778/vprofile-db
+    tag: latest
+    pullPolicy: IfNotPresent
+  removeLostFound: true
+  persistence:
+    enabled: true
+    existingClaim: ""
+    # Prevent accidental data loss on `helm uninstall`.
+    keepOnDelete: true
+    # Leave empty to use the cluster's default StorageClass, or set an exact name (use "-" for "").
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 5Gi
+  service:
+    type: ClusterIP
+    port: 3306
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
+
+memcached:
+  nameOverride: vprocache01
+  replicas: 1
+  image:
+    repository: memcached
+    tag: 1.6-alpine
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 11211
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 11211
+    runAsGroup: 11211
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+
+rabbitmq:
+  nameOverride: vpromq01
+  replicas: 1
+  image:
+    repository: rabbitmq
+    tag: 3.13-management-alpine
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    amqpPort: 5672
+    managementPort: 15672
+    exposeManagementPort: false
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+
+tomcat:
+  nameOverride: vproapp
+  replicas: 1
+  # maxSurge: 0 terminates the old pod before scheduling the replacement (avoids CPU deadlocks on small clusters);
+  # set maxSurge: 1, maxUnavailable: 0 in production for zero-downtime rollouts.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  waitForBackendServices: true
+  image:
+    repository: professor8778/vprofile-app
+    tag: latest
+    pullPolicy: IfNotPresent
+  containerPort: 8080
+  extraEnv: []
+  probes:
+    # Set to "/" (or your app's health endpoint) to use HTTP probes instead of TCP socket probes.
+    httpPath: ""
+  service:
+    nameOverride: vproapp-service
+    type: ClusterIP
+    port: 8080
+    nodePort: null
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 75
+    targetMemoryUtilizationPercentage: null
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+  nodeSelector: {}
+  affinity: {}
+  tolerations: []
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: vprofileapp.local
+      paths:
+        - path: /
+          pathType: Prefix
+  # tls:
+  #   - secretName: vprofileapp-tls
+  #     hosts:
+  #       - vprofileapp.local
+networkPolicy:
+  # Enable to restrict MySQL, Memcached, and RabbitMQ ingress strictly to Tomcat pods.
+  enabled: false

@@ -25,13 +25,13 @@ secrets:
   nameOverride: vprofile-secrets
   mysql:
     # Plaintext values; Helm base64-encodes them into Secret.data.
-    rootPassword: "vprodbpass"
+    rootPassword: "your_mysql_password"
     database: ""
     user: ""
     password: ""
   rabbitmq:
     user: ""
-    password: "guest"
+    password: "your_rabbitmq_password"
 
 mysql:
   # Default matches the hostname expected by the vprofile application; clear to scope by release name.

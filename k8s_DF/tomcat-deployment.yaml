@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vproapp
+  labels:
+    app: vproapp
+    tier: frontend
+    app.kubernetes.io/part-of: vprofile
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vproapp
+  template:
+    metadata:
+      labels:
+        app: vproapp
+        tier: frontend
+    spec:
+      initContainers:
+        - name: wait-for-backend-services
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z -w 2 vprodb 3306; do
+                echo "Waiting for MySQL (vprodb:3306)..."
+                sleep 3
+              done
+              echo "MySQL is running."
+
+              until printf "version\r\nquit\r\n" | nc -w 2 vprocache01 11211 | grep -q "VERSION"; do
+                echo "Waiting for Memcached (vprocache01:11211)..."
+                sleep 3
+              done
+              echo "Memcached is running."
+
+              until nc -z -w 2 vpromq01 5672; do
+                echo "Waiting for RabbitMQ (vpromq01:5672)..."
+                sleep 3
+              done
+              echo "RabbitMQ is running. Starting Tomcat..."
+      containers:
+        - name: tomcat
+          image: professor8778/vprofile-app:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          # Switch to httpGet (path: /) if your WAR is always deployed at the root context.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 10
